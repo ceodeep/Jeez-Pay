@@ -112,6 +112,8 @@
             android:stateNotNeeded="true"
             android:theme="@style/zxing_CaptureTheme" />
         <activity android:name=".MerchantPaymentActivity" android:exported="false" />
+        <activity android:name=".InvoicesActivity" android:exported="false" />
+        <activity android:name=".NileLiveInvoiceActivity" android:exported="false" />
         <activity android:name=".AccountLinkActivity" android:exported="false" />
     </application>
 </manifest>
