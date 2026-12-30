@@ -18,6 +18,7 @@ if (envPath) {
 }
 
 const {
+  isBlockedAddress,
   processPendingMerchantWebhooks,
   resolvePublicWebhookDestination,
   signWebhookPayload,
@@ -64,6 +65,33 @@ async function selfTest() {
     }
     if (!blocked) {
       throw new Error(`SELF_TEST_PRIVATE_ADDRESS_ACCEPTED:${privateUrl}`);
+    }
+  }
+
+  // Regression guard: an IPv6 "::ffff:0:0/96" entry makes Node's BlockList
+  // report every IPv4 address as blocked, which silently broke all merchant
+  // webhook deliveries ("Webhook URL resolved to a non-public address").
+  for (const [address, family] of [
+    ["127.0.0.1", 4],
+    ["10.1.2.3", 4],
+    ["172.16.0.1", 4],
+    ["169.254.169.254", 4],
+    ["::1", 6],
+    ["::ffff:127.0.0.1", 6],
+    ["fc00::1", 6],
+    ["fe80::1", 6],
+  ]) {
+    if (!isBlockedAddress(address, family)) {
+      throw new Error(`SELF_TEST_PRIVATE_ADDRESS_NOT_BLOCKED:${address}`);
+    }
+  }
+
+  for (const [address, family] of [
+    ["93.184.216.34", 4],
+    ["2606:2800:220:1:248:1893:25c8:1946", 6],
+  ]) {
+    if (isBlockedAddress(address, family)) {
+      throw new Error(`SELF_TEST_PUBLIC_ADDRESS_BLOCKED:${address}`);
     }
   }
 
