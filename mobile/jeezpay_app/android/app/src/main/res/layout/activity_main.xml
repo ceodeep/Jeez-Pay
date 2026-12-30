@@ -526,9 +526,9 @@
                                     android:includeFontPadding="false"/>
                             </LinearLayout>
 
-                            <!-- More -->
+                            <!-- Invoices -->
                             <LinearLayout
-                                android:id="@+id/btnMore"
+                                android:id="@+id/btnInvoices"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_columnWeight="1"
@@ -547,16 +547,16 @@
                                         android:layout_width="24dp"
                                         android:layout_height="24dp"
                                         android:layout_gravity="center"
-                                        android:src="@drawable/ic_more"
+                                        android:src="@drawable/ic_bill"
                                         app:tint="@color/paypal_blue"
-                                        android:contentDescription="More"/>
+                                        android:contentDescription="Invoices"/>
                                 </FrameLayout>
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="6dp"
-                                    android:text="More"
+                                    android:text="Invoices"
                                     android:textSize="12sp"
                                     android:textColor="@color/text_secondary"
                                     android:fontFamily="sans-serif-medium"

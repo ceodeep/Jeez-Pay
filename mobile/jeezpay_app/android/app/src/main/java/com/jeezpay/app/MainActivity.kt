@@ -323,6 +323,10 @@ class MainActivity : BaseFintechActivity() {
             startActivity(Intent(this, ServicesActivity::class.java))
         }
 
+        findViewById<View>(R.id.btnInvoices).setOnClickListener {
+            startActivity(Intent(this, InvoicesActivity::class.java))
+        }
+
         btnWithdraw.setOnClickListener {
             runCapabilityAction(ProductCapability.CASH_OUT) {
                 if (selectedCode == "USDT") {

@@ -74,6 +74,10 @@ object ApiClient {
         retrofit.create(MerchantPaymentApi::class.java)
     }
 
+    val invoiceApi: InvoiceApi by lazy {
+        retrofit.create(InvoiceApi::class.java)
+    }
+
     val accountLinkApi: AccountLinkApi by lazy {
         retrofit.create(AccountLinkApi::class.java)
     }

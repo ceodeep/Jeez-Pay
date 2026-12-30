@@ -15,7 +15,7 @@
   "type": "commonjs",
   "dependencies": {
     "@supabase/supabase-js": "^2.93.3",
-    "axios": "^1.20.0",
+    "axios": "^1.23.0",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "dotenv": "^17.2.3",
@@ -28,6 +28,7 @@
     "tronweb": "^6.5.0"
   },
   "overrides": {
-    "axios": "$axios"
+    "axios": "$axios",
+    "ws": "^8.23.1"
   }
 }
