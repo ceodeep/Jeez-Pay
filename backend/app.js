@@ -34,6 +34,7 @@ const adminRoutes = require("./src/routes/admin.routes");
 const adminLaunchMoneyV2Routes = require("./src/routes/adminLaunchMoneyV2.routes");
 const servicesRoutes = require("./src/routes/services.routes");
 const merchantRoutes = require("./src/routes/merchant.routes");
+const invoiceRoutes = require("./src/routes/invoice.routes");
 const merchantMoneyV2Routes = require("./src/routes/merchantMoneyV2.routes");
 const accountLinkRoutes = require("./src/routes/accountLink.routes");
 const merchantAccountLinkRoutes = require("./src/routes/merchantAccountLink.routes");
@@ -137,6 +138,12 @@ app.use(
   "/wallet/account-links",
   authMiddleware,
   accountLinkRoutes,
+);
+
+app.use(
+  "/wallet/invoices",
+  authMiddleware,
+  invoiceRoutes,
 );
 
 app.use(
