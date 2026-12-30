@@ -34,7 +34,11 @@ for (const [network, prefix] of [
 for (const [network, prefix] of [
   ["::", 128],
   ["::1", 128],
-  ["::ffff:0:0", 96],
+  // Do NOT add "::ffff:0:0/96" here: Node's BlockList checks every IPv4
+  // address against the IPv4-mapped IPv6 rules too, so that subnet blocks
+  // ALL IPv4 destinations (webhooks to public HTTPS hosts failed with
+  // "Webhook URL resolved to a non-public address"). Mapped IPv6 literals
+  // like ::ffff:127.0.0.1 stay blocked through the IPv4 rules above.
   ["64:ff9b::", 96],
   ["64:ff9b:1::", 48],
   ["fc00::", 7],
@@ -385,6 +389,7 @@ async function processPendingMerchantWebhooks(limit = 10) {
 }
 
 module.exports = {
+  isBlockedAddress,
   processPendingMerchantWebhooks,
   resolvePublicWebhookDestination,
   sendMerchantWebhookEvent,
