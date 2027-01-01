@@ -321,6 +321,15 @@ router.get("/balance", authMiddleware, async (req, res) => {
  * GET /wallet/history?currency=USDT
  * Returns last 50 transactions for the selected currency wallet
  */
+const TX_IN_TYPES = ["credit", "cash_in", "swap_in", "deposit", "refund"];
+const TX_OUT_TYPES = ["debit", "cash_out", "swap_out", "withdrawal", "withdraw"];
+
+/**
+ * GET /wallet/history?currency=USDT&limit=20&offset=0&direction=in|out&q=search
+ * Paginated ledger history for the selected currency wallet.
+ * Keeps the legacy response shape (currency + transactions) and adds
+ * limit / offset / total / hasMore so clients can page past the first page.
+ */
 router.get("/history", authMiddleware, async (req, res) => {
   try {
     const userId = req.user.userId;
@@ -332,21 +341,82 @@ router.get("/history", authMiddleware, async (req, res) => {
       return res.status(500).json({ message: "Wallet check failed" });
     }
 
-    const { data: txs, error: txErr } = await supabase
-  .from("transactions")
-  .select("id, wallet_id, type, amount, description, reference, created_at")
-  .eq("wallet_id", wallet.id)
-  .order("created_at", { ascending: false })
-  .limit(50);
+    const limitRaw = Number(req.query.limit);
+    const limit =
+      Number.isFinite(limitRaw) && limitRaw > 0
+        ? Math.min(Math.floor(limitRaw), 100)
+        : 50;
+
+    const offsetRaw = Number(req.query.offset);
+    const offset =
+      Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
+
+    const direction = String(req.query.direction || req.query.type || "")
+      .trim()
+      .toLowerCase();
+
+    const search = String(req.query.q || "")
+      .trim()
+      .slice(0, 80)
+      .replace(/[%,()*]/g, "");
+
+    const sinceRaw = String(req.query.since || "").trim();
+    let since = null;
+    if (sinceRaw) {
+      const parsed = new Date(sinceRaw);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ message: "Invalid since date" });
+      }
+      since = parsed.toISOString();
+    }
+
+    let query = supabase
+      .from("transactions")
+      .select("id, wallet_id, type, amount, description, reference, created_at", {
+        count: "exact",
+      })
+      .eq("wallet_id", wallet.id);
+
+    if (since) {
+      query = query.gte("created_at", since);
+    }
+
+    if (direction === "in") {
+      query = query.in("type", TX_IN_TYPES);
+    } else if (direction === "out") {
+      query = query.in("type", TX_OUT_TYPES);
+    }
+
+    if (search) {
+      query = query.or(
+        `description.ilike.%${search}%,reference.ilike.%${search}%`
+      );
+    }
+
+    const {
+      data: txs,
+      error: txErr,
+      count,
+    } = await query
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offset, offset + limit - 1);
 
     if (txErr) {
       console.error("history tx fetch error:", txErr);
       return res.status(500).json({ message: "Failed to fetch transactions" });
     }
 
+    const rows = txs || [];
+    const total = typeof count === "number" ? count : null;
+
     return res.json({
       currency,
-      transactions: txs || [],
+      transactions: rows,
+      limit,
+      offset,
+      total,
+      hasMore: total !== null ? offset + rows.length < total : rows.length === limit,
     });
   } catch (err) {
     console.error("history crash:", err);

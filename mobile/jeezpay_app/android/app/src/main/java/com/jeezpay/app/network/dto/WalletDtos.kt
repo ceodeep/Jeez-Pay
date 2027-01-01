@@ -17,7 +17,11 @@ data class BalanceResponse(
 
 data class HistoryResponse(
     val currency: String? = null,
-    val transactions: List<TransactionDto> = emptyList()
+    val transactions: List<TransactionDto> = emptyList(),
+    val limit: Int? = null,
+    val offset: Int? = null,
+    val total: Int? = null,
+    val hasMore: Boolean = false
 )
 
 // Keep these only if you REALLY use them somewhere else.

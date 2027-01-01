@@ -30,7 +30,12 @@ interface WalletApi {
 
     @GET("wallet/history")
     suspend fun getHistory(
-        @Query("currency") currency: String
+        @Query("currency") currency: String,
+        @Query("limit") limit: Int? = null,
+        @Query("offset") offset: Int? = null,
+        @Query("direction") direction: String? = null,
+        @Query("q") query: String? = null,
+        @Query("since") since: String? = null
     ): com.jeezpay.app.network.dto.HistoryResponse
 
     @POST("wallet/transfer")

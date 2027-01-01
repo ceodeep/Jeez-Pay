@@ -5,33 +5,43 @@ import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieDrawable
 import com.jeezpay.app.R
 
+/**
+ * Controls the shared blocking loader (sendLoadingDim + loadingLottie) that a
+ * layout opts into with `<include layout="@layout/view_loader_overlay" />`.
+ *
+ * The views are optional: activities whose layout does not include the overlay
+ * get no-ops instead of a NullPointerException in onCreate().
+ */
 class LoaderOverlayController(
     root: View
 ) {
-    private val dim: View = root.findViewById(R.id.sendLoadingDim)
-    private val lottie: LottieAnimationView = root.findViewById(R.id.loadingLottie)
+    private val dim: View? = root.findViewById(R.id.sendLoadingDim)
+    private val lottie: LottieAnimationView? = root.findViewById(R.id.loadingLottie)
 
     init {
-        lottie.repeatCount = LottieDrawable.INFINITE
-        lottie.speed = 1.0f
+        lottie?.repeatCount = LottieDrawable.INFINITE
+        lottie?.speed = 1.0f
 
-        dim.elevation = 20f
-        lottie.elevation = 21f
+        dim?.elevation = 20f
+        lottie?.elevation = 21f
     }
 
     fun show() {
-        dim.visibility = View.VISIBLE
-        lottie.visibility = View.VISIBLE
+        val dimView = dim ?: return
+        val lottieView = lottie ?: return
 
-        if (!lottie.isAnimating) {
-            lottie.playAnimation()
+        dimView.visibility = View.VISIBLE
+        lottieView.visibility = View.VISIBLE
+
+        if (!lottieView.isAnimating) {
+            lottieView.playAnimation()
         }
     }
 
     fun hide() {
-        lottie.cancelAnimation()
-        lottie.visibility = View.GONE
-        dim.visibility = View.GONE
+        lottie?.cancelAnimation()
+        lottie?.visibility = View.GONE
+        dim?.visibility = View.GONE
     }
 
     fun setVisible(visible: Boolean) {

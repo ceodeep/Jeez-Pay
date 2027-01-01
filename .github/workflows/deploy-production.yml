@@ -37,13 +37,15 @@ jobs:
     steps:
       - name: Validate protected production invocation
         shell: bash
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
         run: |
           set -Eeuo pipefail
 
           test "$GITHUB_REF" = \
             "refs/heads/hardening/production-v1"
 
-          test "${{ inputs.confirmation }}" = \
+          test "$CONFIRMATION" = \
             "DEPLOY_PRODUCTION"
 
       - name: Checkout protected production commit
