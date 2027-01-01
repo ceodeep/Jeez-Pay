@@ -10,13 +10,11 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.card.MaterialCardView
 import com.jeezpay.app.R
 import com.jeezpay.app.network.dto.TransactionDto
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import com.jeezpay.app.tx.TransactionPresentation
 import com.facebook.shimmer.ShimmerFrameLayout
+import java.text.NumberFormat
+import java.util.Calendar
+import java.util.Locale
 
 class TransactionsAdapter(
     private var displayCurrency: String = "USDT",
@@ -48,9 +46,27 @@ class TransactionsAdapter(
         notifyDataSetChanged()
     }
 
-    fun submit(list: List<TransactionDto>) {
-        fullList = list.sortedByDescending { it.created_at ?: "" }
-        visibleCount = minOf(pageSize, fullList.size)
+    /**
+     * Replace the list. [revealAll] shows every item right away (dedicated
+     * history screen, which pages on the server) instead of revealing the
+     * first [pageSize] rows and growing locally.
+     */
+    fun submit(list: List<TransactionDto>, revealAll: Boolean = false) {
+        fullList = sortDescending(list)
+        visibleCount = if (revealAll) fullList.size else minOf(pageSize, fullList.size)
+        rebuildRows()
+    }
+
+    /** Add a freshly fetched page without losing what is already shown. */
+    fun append(more: List<TransactionDto>) {
+        if (more.isEmpty()) return
+
+        val existingIds = fullList.mapNotNull { it.id }.toSet()
+        val fresh = more.filter { it.id == null || it.id !in existingIds }
+        if (fresh.isEmpty()) return
+
+        fullList = sortDescending(fullList + fresh)
+        visibleCount = fullList.size
         rebuildRows()
     }
 
@@ -66,6 +82,13 @@ class TransactionsAdapter(
 
     fun canLoadMore(): Boolean = hasMoreItems
 
+    private fun sortDescending(list: List<TransactionDto>): List<TransactionDto> =
+        list.sortedWith(
+            compareByDescending<TransactionDto> {
+                TransactionPresentation.parseDate(it.created_at)?.time ?: Long.MIN_VALUE
+            }.thenByDescending { it.created_at ?: "" }
+        )
+
     private fun rebuildRows() {
         rows.clear()
 
@@ -76,39 +99,16 @@ class TransactionsAdapter(
         }
 
         val visibleItems = fullList.take(visibleCount)
-
-        val today = Calendar.getInstance()
-        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-
-        val todayKey = dayKey(today.time)
-        val yesterdayKey = dayKey(yesterday.time)
-
-        var addedToday = false
-        var addedYesterday = false
-        var addedEarlier = false
+        val now = Calendar.getInstance()
+        var lastDayKey: String? = null
 
         for (tx in visibleItems) {
-            val txDay = parseDayKey(tx.created_at)
+            val date = TransactionPresentation.parseDate(tx.created_at)
+            val key = TransactionPresentation.dayKey(date) ?: "unknown"
 
-            when (txDay) {
-                todayKey -> {
-                    if (!addedToday) {
-                        rows.add(Row.Header("Today"))
-                        addedToday = true
-                    }
-                }
-                yesterdayKey -> {
-                    if (!addedYesterday) {
-                        rows.add(Row.Header("Yesterday"))
-                        addedYesterday = true
-                    }
-                }
-                else -> {
-                    if (!addedEarlier) {
-                        rows.add(Row.Header("Earlier"))
-                        addedEarlier = true
-                    }
-                }
+            if (key != lastDayKey) {
+                rows.add(Row.Header(TransactionPresentation.dayLabel(date, now)))
+                lastDayKey = key
             }
 
             rows.add(Row.Tx(tx))
@@ -162,6 +162,7 @@ class TransactionsAdapter(
             }
         }
     }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val row = rows[position]) {
             is Row.Header -> (holder as HeaderVH).bind(row.title)
@@ -174,6 +175,7 @@ class TransactionsAdapter(
             is Row.Empty -> Unit
         }
     }
+
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
         val shimmer = holder.itemView as? ShimmerFrameLayout
         shimmer?.stopShimmer()
@@ -191,66 +193,31 @@ class TransactionsAdapter(
         }
     }
 
-     private class TxVH(
-         itemView: View,
-         private val nf: NumberFormat,
-         private val onTransactionClick: ((TransactionDto) -> Unit)?
-     ) :
+    private class TxVH(
+        itemView: View,
+        private val nf: NumberFormat,
+        private val onTransactionClick: ((TransactionDto) -> Unit)?
+    ) :
         RecyclerView.ViewHolder(itemView) {
 
-        // Locked IDs ✅ (DO NOT CHANGE)
         private val tvTitle: TextView = itemView.findViewById(R.id.tvTitle)
         private val tvAmount: TextView = itemView.findViewById(R.id.tvAmount)
         private val tvDesc: TextView = itemView.findViewById(R.id.tvDesc)
         private val tvDate: TextView = itemView.findViewById(R.id.tvDate)
-
-        // New views from the new XML ✅
         private val txIconWrap: MaterialCardView = itemView.findViewById(R.id.txIconWrap)
         private val txIcon: ImageView = itemView.findViewById(R.id.txIcon)
 
         fun bind(tx: TransactionDto, displayCurrency: String) {
             val ctx = itemView.context
 
-            val typeRaw = (tx.type ?: "").trim().lowercase(Locale.US)
-            val isSwap = typeRaw == "swap_in" || typeRaw == "swap_out"
-            val isCredit = typeRaw == "credit" || typeRaw.contains("receive") || typeRaw == "swap_in"
-            val isDebit = typeRaw == "debit" || typeRaw.contains("send") || typeRaw == "swap_out"
+            val isSwap = TransactionPresentation.isSwap(tx)
+            val isCredit = TransactionPresentation.isCredit(tx)
+            val isDebit = TransactionPresentation.isDebit(tx)
 
-            // Title + desc
-            // Title + description: user-friendly activity labels
-            val description = tx.description?.trim().orEmpty()
+            tvTitle.text = TransactionPresentation.title(tx)
+            tvDesc.text = TransactionPresentation.subtitle(tx)
+            tvDate.text = TransactionPresentation.dateTime(tx.created_at)
 
-            val friendlyTitle = when {
-                description.equals("Transfer fee", ignoreCase = true) -> "Transfer Fee"
-                typeRaw == "swap_in" -> "Swap Received"
-                typeRaw == "swap_out" -> "Swap Sent"
-                typeRaw == "credit" && description.contains("admin", ignoreCase = true) -> "Wallet Top-up"
-                typeRaw == "credit" -> "Received Money"
-                typeRaw == "debit" -> "Sent Money"
-                typeRaw.contains("withdraw") -> "Withdrawal"
-                typeRaw.contains("deposit") -> "Deposit"
-                typeRaw.isNotBlank() -> typeRaw
-                    .replace("_", " ")
-                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
-                else -> "Transaction"
-            }
-
-            val friendlyDesc = when {
-                description.equals("Transfer fee", ignoreCase = true) -> "Transfer fee"
-                typeRaw == "swap_in" -> description.ifBlank { "Currency swap received" }
-                typeRaw == "swap_out" -> description.ifBlank { "Currency swap sent" }
-                typeRaw == "credit" -> description.ifBlank { "Money received" }
-                typeRaw == "debit" -> description.ifBlank { "Money sent" }
-                else -> description.ifBlank { "—" }
-            }
-
-            tvTitle.text = friendlyTitle
-            tvDesc.text = friendlyDesc
-
-            // Date
-            tvDate.text = formatTxDate(tx.created_at)
-
-            // Amount (show currency to look pro)
             val amount = tx.amount ?: 0.0
             val signed = when {
                 isCredit -> "+${nf.format(amount)}"
@@ -259,41 +226,35 @@ class TransactionsAdapter(
             }
             tvAmount.text = "$signed $displayCurrency"
 
-            // Colors + icon (soft + minimal)
             val green = ContextCompat.getColor(ctx, R.color.tx_credit)
-            val greenSoft = ContextCompat.getColor(ctx, R.color.tx_credit_soft)
-            val redSoft = ContextCompat.getColor(ctx, R.color.tx_debit_soft)
             val red = ContextCompat.getColor(ctx, R.color.tx_debit)
             val blueBg = android.graphics.Color.parseColor("#EEF4FF")
             val greenBg = android.graphics.Color.parseColor("#EAF7EF")
             val redBg = android.graphics.Color.parseColor("#FDECEC")
-
             val primary = tryColor(ctx, R.color.text_primary, android.R.color.black)
 
             when {
-
                 isSwap -> {
                     txIconWrap.setCardBackgroundColor(blueBg)
-                    txIcon.setImageResource(safeIconRes(R.drawable.ic_swap, R.drawable.ic_more))
+                    txIcon.setImageResource(R.drawable.ic_swap)
                     txIcon.setColorFilter(tryColor(ctx, R.color.paypal_blue, android.R.color.holo_blue_dark))
                     tvAmount.setTextColor(primary)
                 }
-
                 isCredit -> {
                     txIconWrap.setCardBackgroundColor(greenBg)
-                    txIcon.setImageResource(safeIconRes(R.drawable.ic_plus, R.drawable.ic_send))
+                    txIcon.setImageResource(R.drawable.ic_plus)
                     txIcon.setColorFilter(green)
                     tvAmount.setTextColor(green)
                 }
                 isDebit -> {
                     txIconWrap.setCardBackgroundColor(redBg)
-                    txIcon.setImageResource(safeIconRes(R.drawable.ic_send, R.drawable.ic_send))
+                    txIcon.setImageResource(R.drawable.ic_send)
                     txIcon.setColorFilter(red)
                     tvAmount.setTextColor(red)
                 }
                 else -> {
                     txIconWrap.setCardBackgroundColor(blueBg)
-                    txIcon.setImageResource(safeIconRes(R.drawable.ic_swap, R.drawable.ic_more))
+                    txIcon.setImageResource(R.drawable.ic_swap)
                     txIcon.setColorFilter(tryColor(ctx, R.color.paypal_blue, android.R.color.holo_blue_dark))
                     tvAmount.setTextColor(primary)
                 }
@@ -304,12 +265,6 @@ class TransactionsAdapter(
             }
         }
 
-        private fun safeIconRes(primaryRes: Int, fallbackRes: Int): Int {
-            // If primary doesn't exist, your project won't compile, so only call with existing drawables.
-            // Kept for readability; return primary always.
-            return primaryRes
-        }
-
         private fun tryColor(ctx: android.content.Context, appColorRes: Int, fallbackAndroid: Int): Int {
             return try {
                 ContextCompat.getColor(ctx, appColorRes)
@@ -317,64 +272,6 @@ class TransactionsAdapter(
                 ContextCompat.getColor(ctx, fallbackAndroid)
             }
         }
-
-        private fun formatTxDate(raw: String?): String {
-            if (raw.isNullOrBlank()) return "—"
-
-            val candidates = listOf(
-                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-                "yyyy-MM-dd'T'HH:mm:ss'Z'",
-                "yyyy-MM-dd'T'HH:mm:ss.SSSX",
-                "yyyy-MM-dd'T'HH:mm:ssX",
-                "yyyy-MM-dd HH:mm:ss"
-            )
-
-            val cleaned = raw.trim()
-            val outFmt = SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.US)
-
-            for (pattern in candidates) {
-                try {
-                    val inFmt = SimpleDateFormat(pattern, Locale.US)
-                    if (pattern.contains("'Z'")) inFmt.timeZone = TimeZone.getTimeZone("UTC")
-                    val d: Date = inFmt.parse(cleaned) ?: continue
-                    return outFmt.format(d)
-                } catch (_: Exception) {
-                }
-            }
-
-            return if (cleaned.length >= 10) cleaned.substring(0, 10) else cleaned
-        }
-    }
-
-    // -------------------- grouping helpers --------------------
-
-    private fun parseDayKey(createdAt: String?): String? {
-        if (createdAt.isNullOrBlank()) return null
-
-        val candidates = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss.SSSX",
-            "yyyy-MM-dd'T'HH:mm:ssX",
-            "yyyy-MM-dd HH:mm:ss"
-        )
-
-        for (pattern in candidates) {
-            try {
-                val inFmt = SimpleDateFormat(pattern, Locale.US)
-                if (pattern.contains("'Z'")) inFmt.timeZone = TimeZone.getTimeZone("UTC")
-                val d = inFmt.parse(createdAt.trim()) ?: continue
-                return dayKey(d)
-            } catch (_: Exception) {
-            }
-        }
-
-        return if (createdAt.length >= 10) createdAt.substring(0, 10) else null
-    }
-
-    private fun dayKey(date: Date): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        return fmt.format(date)
     }
 
     fun showSkeleton(count: Int = 6) {
@@ -388,6 +285,14 @@ class TransactionsAdapter(
     fun showEmpty() {
         rows.clear()
         rows.add(Row.Empty)
+        notifyDataSetChanged()
+    }
+
+    fun clear() {
+        rows.clear()
+        fullList = emptyList()
+        visibleCount = 0
+        hasMoreItems = false
         notifyDataSetChanged()
     }
 }

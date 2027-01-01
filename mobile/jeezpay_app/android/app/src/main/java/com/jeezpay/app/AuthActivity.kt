@@ -1671,7 +1671,7 @@ class AuthActivity : BaseFintechActivity() {
             btnLoginEmailMode.setTextColor(Color.WHITE)
             btnLoginEmailMode.setBackgroundResource(R.drawable.bg_auth_toggle_selected)
 
-            btnLoginPhoneMode.setTextColor(getColor(R.color.paypal_blue))
+            btnLoginPhoneMode.setTextColor(getColor(R.color.text_secondary))
             btnLoginPhoneMode.background = null
         } else {
             tvPhoneLabel.text = "Phone Number"
@@ -1684,8 +1684,18 @@ class AuthActivity : BaseFintechActivity() {
             btnLoginPhoneMode.setTextColor(Color.WHITE)
             btnLoginPhoneMode.setBackgroundResource(R.drawable.bg_auth_toggle_selected)
 
-            btnLoginEmailMode.setTextColor(getColor(R.color.paypal_blue))
+            btnLoginEmailMode.setTextColor(getColor(R.color.text_secondary))
             btnLoginEmailMode.background = null
+        }
+
+        // In email mode the country-code box is hidden, so the input must not
+        // keep the 10dp gap that separates it from the box in phone mode.
+        (etPhone.layoutParams as? android.widget.LinearLayout.LayoutParams)?.let { lp ->
+            val targetStart = if (emailMode) 0 else (10 * resources.displayMetrics.density).toInt()
+            if (lp.marginStart != targetStart) {
+                lp.marginStart = targetStart
+                etPhone.layoutParams = lp
+            }
         }
 
         etPhone.setSelection(etPhone.text?.length ?: 0)

@@ -64,6 +64,26 @@ class WalletRepository {
         return safeApiCall { api.getHistory(currency) }
     }
 
+    suspend fun fetchHistoryPageSafe(
+        currency: String,
+        limit: Int,
+        offset: Int,
+        direction: String? = null,
+        query: String? = null,
+        since: String? = null
+    ): ApiResult<HistoryResponse> {
+        return safeApiCall {
+            api.getHistory(
+                currency = currency,
+                limit = limit,
+                offset = offset,
+                direction = direction?.takeIf { it.isNotBlank() },
+                query = query?.takeIf { it.isNotBlank() },
+                since = since?.takeIf { it.isNotBlank() }
+            )
+        }
+    }
+
     suspend fun transferSafe(
         toPhone: String,
         currency: String,
