@@ -566,10 +566,8 @@ class TransactionsActivity : BaseFintechActivity() {
         val fileName = "JeezPay_Statement_${selectedCurrency}_${sinceDay ?: "all"}_to_$today.csv"
         val file = File(dir, fileName)
 
-        val nf = java.text.NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = 2
-            maximumFractionDigits = 2
-        }
+        // Plain 0.00 formatting: a thousands separator would split the CSV column.
+        val nf = java.text.DecimalFormat("0.00", java.text.DecimalFormatSymbols(Locale.US))
         val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val stampFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -582,7 +580,7 @@ class TransactionsActivity : BaseFintechActivity() {
             if (TransactionPresentation.isDebit(tx)) totalDebits += amount
         }
 
-        val periodText = if (sinceDay != null) "$sinceDay to $today" else "All time (to $today)"
+        val periodText = if (sinceDay != null) "$sinceDay to $today UTC" else "All time to $today UTC"
 
         val sb = StringBuilder()
         sb.appendLine("Issuer,JeezPay")
@@ -590,7 +588,7 @@ class TransactionsActivity : BaseFintechActivity() {
         if (!accountNumber.isNullOrBlank()) sb.appendLine("Account number,${csv(accountNumber)}")
         if (!phone.isNullOrBlank()) sb.appendLine("Registered phone,${csv(phone)}")
         sb.appendLine("Currency,${csv(selectedCurrency)}")
-        sb.appendLine("Statement period,${csv(periodText)} (UTC)")
+        sb.appendLine("Statement period,${csv(periodText)}")
         sb.appendLine("Generated,${stampFmt.format(Date())} UTC")
         sb.appendLine("Transactions,${rows.size}")
         sb.appendLine("Total credits,${nf.format(totalCredits)}")
@@ -616,7 +614,7 @@ class TransactionsActivity : BaseFintechActivity() {
             sb.append('\n')
         }
 
-        file.writeText(sb.toString(), Charsets.UTF_8)
+        file.writeText(sb.toString().replace("\n", "\r\n"), Charsets.UTF_8)
         return file
     }
 
