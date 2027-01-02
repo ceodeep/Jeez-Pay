@@ -1,18 +1,25 @@
 package com.jeezpay.app
 
-import android.content.Intent
+import android.Manifest
+import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -44,6 +51,7 @@ class TransactionsActivity : BaseFintechActivity() {
 
     companion object {
         private const val PAGE_SIZE = 20
+        private const val REQ_STORAGE = 4021
     }
 
     private val repo = WalletRepository()
@@ -461,6 +469,17 @@ class TransactionsActivity : BaseFintechActivity() {
     private fun exportCsv() {
         if (exporting) return
         if (selectedCurrency.isBlank()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                REQ_STORAGE
+            )
+            return
+        }
 
         exporting = true
         btnExportCsv.isEnabled = false
@@ -528,14 +547,23 @@ class TransactionsActivity : BaseFintechActivity() {
                 val user = me?.user
                 val phone = user?.phone
                     ?: try { SessionManager(this@TransactionsActivity).getPhone() } catch (_: Exception) { null }
-                val file = writeStatementCsv(
+                val (fileName, content) = buildStatementCsv(
                     rows = rows,
                     since = since,
                     holderName = user?.fullName,
                     accountNumber = user?.wallet_account_number?.toString(),
                     phone = phone
                 )
-                shareStatement(file)
+                val savedName = saveStatementToDownloads(fileName, content)
+                if (savedName != null) {
+                    Toast.makeText(
+                        this@TransactionsActivity,
+                        "Statement saved to Downloads: $savedName",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(this@TransactionsActivity, "Could not save the CSV file", Toast.LENGTH_LONG).show()
+                }
             } catch (e: Exception) {
                 Toast.makeText(this@TransactionsActivity, "Could not create the CSV file", Toast.LENGTH_LONG).show()
             }
@@ -551,20 +579,18 @@ class TransactionsActivity : BaseFintechActivity() {
         }
     }
 
-    private fun writeStatementCsv(
+    private fun buildStatementCsv(
         rows: List<TransactionDto>,
         since: String?,
         holderName: String?,
         accountNumber: String?,
         phone: String?
-    ): File {
-        val dir = File(cacheDir, "statements").apply { mkdirs() }
+    ): Pair<String, String> {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("UTC") }
             .format(Date())
         val sinceDay = since?.take(10)
         val fileName = "JeezPay_Statement_${selectedCurrency}_${sinceDay ?: "all"}_to_$today.csv"
-        val file = File(dir, fileName)
 
         // Plain 0.00 formatting: a thousands separator would split the CSV column.
         val nf = java.text.DecimalFormat("0.00", java.text.DecimalFormatSymbols(Locale.US))
@@ -614,20 +640,86 @@ class TransactionsActivity : BaseFintechActivity() {
             sb.append('\n')
         }
 
-        file.writeText(sb.toString().replace("\n", "\r\n"), Charsets.UTF_8)
-        return file
+        return fileName to sb.toString().replace("\n", "\r\n")
     }
 
-    private fun shareStatement(file: File) {
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, file.name)
-            putExtra(Intent.EXTRA_TEXT, "JeezPay transaction statement")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    /** Saves the statement into the public Downloads folder and returns the file name, or null on failure. */
+    private fun saveStatementToDownloads(fileName: String, content: String): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            var uri: Uri? = null
+            return try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "text/csv")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("No output stream for the statement file")
+                val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                contentResolver.update(uri, done, null, null)
+                queryDisplayName(uri) ?: fileName
+            } catch (e: Exception) {
+                try {
+                    uri?.let { contentResolver.delete(it, null, null) }
+                } catch (_: Exception) {
+                }
+                null
+            }
         }
-        startActivity(Intent.createChooser(intent, "Export statement"))
+        return try {
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!dir.exists()) dir.mkdirs()
+            val outFile = File(dir, fileName)
+            outFile.writeText(content, Charsets.UTF_8)
+            MediaScannerConnection.scanFile(
+                this,
+                arrayOf(outFile.absolutePath),
+                arrayOf("text/csv"),
+                null
+            )
+            outFile.name
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(
+                uri,
+                arrayOf(MediaStore.Downloads.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_STORAGE) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                exportCsv()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Storage permission is needed to save the statement",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun setLoading(isLoading: Boolean) {
